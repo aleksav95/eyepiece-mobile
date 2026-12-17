@@ -41,7 +41,7 @@
 <section class="wrap stack page">
   <!-- the marketplace page shows it beside its buttons -->
   {#if app.error && app.screen !== "working" && app.screen !== "marketplace"}
-    <ErrorNote text={app.error} ondismiss={() => { app.error = null; }} />
+    <ErrorNote text={app.error} scroll={IN_APP} ondismiss={() => { app.error = null; }} />
   {/if}
 
   {#if !webusb && !app.dev && !IN_APP}

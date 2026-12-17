@@ -110,8 +110,8 @@ public final class Discoverer {
     private func tick() {
         let now = Date()
         if now >= deadline {
-            return finish(nil, sent == 0 ? "nothing could be sent: is Wi-Fi on, and Local Network allowed for this app?"
-                                         : "no goggles answered. Is Screen Cast on, and is this phone on the goggles' Wi-Fi?")
+            return finish(nil, sent == 0 ? "Nothing could be sent: is Wi-Fi on, and Local Network allowed for this app?"
+                                         : "No goggles answered. Is Screen Cast on, and is this phone on the goggles' Wi-Fi?")
         }
         if now.timeIntervalSince(lastBroadcast) >= Self.resendInterval {
             lastBroadcast = now

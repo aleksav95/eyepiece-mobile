@@ -17,6 +17,7 @@ final class NativeBridge: NSObject, ObservableObject, WKScriptMessageHandlerWith
     private let defaults = UserDefaults.standard
     private var pipes: [Int: ControlPipe] = [:]
     private var nextPipe = 1
+    private var opening: ControlPipe?
     private var discoverer: Discoverer?
     private var watchDone: CheckedContinuation<Void, Never>?
     private var setupDone: CheckedContinuation<Void, Never>?
@@ -41,11 +42,13 @@ final class NativeBridge: NSObject, ObservableObject, WKScriptMessageHandlerWith
         case "host":
             return ["host": defaults.string(forKey: "control.host") ?? Discovery.hotspotAddress]
         case "find":
-            return ["host": try await find()]
+            return ["host": try await find(q["host"] == nil ? nil : try Self.host(q))]
         case "open":
             let host = try Self.host(q)
             let port = UInt16(clamping: defaults.integer(forKey: "controlPort"))   // a launch argument, for tests
             let pipe = ControlPipe(host: host, port: port > 0 ? port : ControlPipe.defaultPort)
+            opening = pipe
+            defer { if opening === pipe { opening = nil } }
             try await pipe.open()
             defaults.set(host, forKey: "control.host")
             let id = nextPipe
@@ -61,9 +64,13 @@ final class NativeBridge: NSObject, ObservableObject, WKScriptMessageHandlerWith
         case "close":
             if let id = q["id"] as? Int { pipes.removeValue(forKey: id)?.close() }
             return [:]
+        case "cancel":
+            reset()
+            return [:]
         case "watch":
             guard !watching else { throw Refusal("the picture is already open") }
             model.address = try Self.host(q)
+            defaults.set(model.address, forKey: "control.host")
             model.connect()
             await withCheckedContinuation { watchDone = $0; watching = true }
             return [:]
@@ -81,8 +88,10 @@ final class NativeBridge: NSObject, ObservableObject, WKScriptMessageHandlerWith
         settingUp = false
     }
 
-    /// A page that loads again has forgotten its pipes.
+    /// Ends the search and the pipes: the page cancelled, or loaded again and has forgotten them.
     func reset() {
+        discoverer?.cancel()
+        opening?.close()
         pipes.values.forEach { $0.close() }
         pipes = [:]
     }
@@ -99,11 +108,11 @@ final class NativeBridge: NSObject, ObservableObject, WKScriptMessageHandlerWith
         return s
     }
 
-    private func find() async throws -> String {
+    private func find(_ host: String? = nil) async throws -> String {
         discoverer?.cancel()
         let d = Discoverer(queue: DispatchQueue(label: "tinkerglass.find"))
         discoverer = d
-        let extra = [defaults.string(forKey: "control.host"), defaults.string(forKey: "findHost")].compactMap { $0 }
+        let extra = [host, defaults.string(forKey: "control.host"), defaults.string(forKey: "findHost")].compactMap { $0 }
         return try await withCheckedThrowingContinuation { c in
             d.start(extraHosts: extra) { e, why in
                 if let e { c.resume(returning: e.host) } else { c.resume(throwing: Refusal(why ?? "no goggles answered")) }

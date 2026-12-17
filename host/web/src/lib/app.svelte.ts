@@ -30,7 +30,7 @@ import { stayedEnforcing } from "#core/selinux.ts";
 import { isRunning } from "#core/session.ts";
 import { enableAdb, UsbClaimError } from "#core/usb.ts";
 import { connection } from "./connection.svelte.ts";
-import { IN_APP, findGoggles, lastHost, openWifi, watch, wifiSetup } from "./native.ts";
+import { IN_APP, cancelConnect, findGoggles, lastHost, openWifi, watch, wifiSetup } from "./native.ts";
 import { timeline, type Timeline } from "./progress.ts";
 import { BUNDLE_PATH, BUNDLE_SHA256, PREVIEW_PR, SOURCE } from "./site.ts";
 import { BUSY_LOCK } from "./update.svelte.ts";
@@ -81,6 +81,8 @@ class App {
   wifi = $state<string | null>(null);
   /** the address in the iPhone app's Connect card */
   host = $state("");
+  /** the iPhone app: these goggles take no control connection, so only Watch works with them */
+  watchOnly = $state<string | null>(null);
   /** counts settings changes from anywhere (the goggles' menu, another client): cards re-read */
   configTick = $state(0);
   fw = $state<FirmwareInfo | null>(null);
@@ -415,22 +417,57 @@ class App {
   /** The iPhone app: the goggles at `host`, or the ones that answer on this Wi-Fi. */
   connectWifi = (host = "") => this.guard("Connecting", async () => {
     this.disconnected = false;
+    this.watchOnly = null;
     this.lost = false;
+    this.cancelled = false;
     this.screen = "connecting";
     this.stage = host ? "waiting" : "usb";
     try {
       const at = host || await findGoggles();
+      if (this.cancelled) return;
       this.host = at;
       this.stage = "waiting";
-      if (!await this.tryLink(at)) throw new Error(`The goggles at ${at} did not answer over Wi-Fi. Their tinkerglass may be too old to be managed from a phone; Watch works without it.`);
+      const linked = await this.tryLink(at);
+      if (this.cancelled) {
+        if (linked) await this.disconnect();
+        this.lost = false;
+        return;
+      }
+      if (linked) return;
+      // no released tinkerglass serves the control link over Wi-Fi: the usual outcome, not an
+      // error, unless nothing is at a typed address
+      this.stage = "usb";
+      const found = host ? await findGoggles(host) : at;
+      if (this.cancelled) return;
+      this.watchOnly = found;
+      this.screen = "start";
     } catch (e) {
       this.screen = "start";
-      throw e;
+      if (!this.cancelled) throw e;
     }
   });
 
+  private cancelled = false;
+  /** The iPhone app: stop looking for the goggles, or connecting to them. */
+  cancelConnect = async () => {
+    this.cancelled = true;
+    this.screen = "start";
+    await cancelConnect().catch(() => {});
+  };
+
   /** The iPhone app's player. Nothing is sent to the goggles' settings. */
-  watch = (host = "") => this.guard("Watching", async () => { await watch(host || this.wifi || await findGoggles()); });
+  watch = (host = "") => this.guard("Watching", async () => {
+    let at = host || this.wifi;
+    if (!at) {
+      this.cancelled = false;
+      this.screen = "connecting";
+      this.stage = "usb";
+      try { at = await findGoggles(); } catch (e) { if (!this.cancelled) throw e; } finally { this.screen = "start"; }
+      if (this.cancelled || !at) return;
+    }
+    this.host = at;
+    await watch(at);
+  });
 
   /** The iPhone app: put the goggles on a Wi-Fi network; connects when they came back on it. */
   wifiSetup = async () => {
@@ -1090,6 +1127,7 @@ class App {
     try { if (this.usb?.opened) await this.usb.close(); } catch { /* gone */ }
     this.usb = null;
     this.wifi = null;
+    this.watchOnly = null;
     this.disconnected = true;
     this.error = null;
     this.status = null;

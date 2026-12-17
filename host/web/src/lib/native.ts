@@ -29,8 +29,8 @@ const fromBase64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.
 /** The address the app used last (the hotspot's at first). */
 export const lastHost = async (): Promise<string> => String((await call("host")).host ?? "");
 
-/** Looks for goggles on this Wi-Fi; their address. */
-export const findGoggles = async (): Promise<string> => String((await call("find")).host ?? "");
+/** Looks for goggles on this Wi-Fi, and at `host` if given; their address. */
+export const findGoggles = async (host?: string): Promise<string> => String((await call("find", host ? { host } : {})).host ?? "");
 
 /** The control connection to the goggles at `host`, as a byte pipe for ControlLink. */
 export async function openWifi(host: string): Promise<Pipe> {
@@ -41,6 +41,9 @@ export async function openWifi(host: string): Promise<Pipe> {
     close: async () => { await call("close", { id }).catch(() => {}); },
   };
 }
+
+/** Ends a search and every open connection; what waits for them fails. */
+export const cancelConnect = async (): Promise<void> => { await call("cancel"); };
 
 /** Screen Cast's picture in the app's own player; resolves when it was closed. */
 export const watch = async (host: string): Promise<void> => { await call("watch", { host }); };

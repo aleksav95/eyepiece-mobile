@@ -20,6 +20,9 @@
   ];
   const at = $derived(stages.findIndex(([k]) => k === app.stage));
   const connecting = $derived(app.screen === "connecting");
+  // where the region writes 0,5 the iPhone's number keys offer a comma and no dot
+  const address = { get: () => app.host, set: (v: string) => { app.host = v.replace(/[,٫]/g, "."); } };
+  const watchOnly = $derived(IN_APP && !connecting ? app.watchOnly : null);
 </script>
 
 <div class="connect card">
@@ -27,7 +30,7 @@
     <span class="badge"><Icon name="goggles" size={30} /></span>
     <div class="stack tight">
       <span class="eyebrow">Get started</span>
-      <h2>{app.needClick ? "One more click" : connecting ? "Connecting…" : "Connect your goggles"}</h2>
+      <h2>{app.needClick ? "One more click" : connecting ? "Connecting…" : watchOnly ? "Ready to watch" : "Connect your goggles"}</h2>
     </div>
   </div>
 
@@ -57,10 +60,17 @@
         </li>
       {/each}
     </ol>
+  {:else if watchOnly}
+    <div class="note info" role="status">
+      <Icon name="monitor" />
+      <strong>Only the picture works over Wi-Fi for now</strong>
+      <span>The goggles at {watchOnly} don't accept changes from a phone. No tinkerglass version does yet, so nothing is
+        wrong with yours. To change mods and settings, use tinkerglass.org/app on a computer.</span>
+    </div>
   {:else if IN_APP}
     <ol class="how">
       <li>Switch the goggles on and wait for their menu.</li>
-      <li>Open tinkerglass → Mods → Network there and turn Network on.</li>
+      <li>Open tinkerglass → Mods there and turn on Network, then Screen Cast.</li>
       <li>Join the same Wi-Fi with this phone: the goggles' hotspot, or your own network.</li>
     </ol>
   {:else}
@@ -72,13 +82,14 @@
   {/if}
 
   <div class="row">
-    {#if IN_APP}
-      <button class="primary big" onclick={app.connect} disabled={!!app.busy}>
-        <Icon name="plug" /> {connecting ? "Connecting…" : "Connect"}
-      </button>
-      {#if !connecting}
-        <button class="big" onclick={() => app.watch()} disabled={!!app.busy}><Icon name="monitor" /> Watch only</button>
-      {/if}
+    {#if IN_APP && connecting}
+      <button class="big" onclick={app.cancelConnect}>Cancel</button>
+    {:else if watchOnly}
+      <button class="primary big" onclick={() => app.watch(watchOnly)} disabled={!!app.busy}><Icon name="monitor" /> Watch</button>
+      <button class="big" onclick={app.connect} disabled={!!app.busy}><Icon name="refresh" /> Look again</button>
+    {:else if IN_APP}
+      <button class="primary big" onclick={app.connect} disabled={!!app.busy}><Icon name="plug" /> Connect</button>
+      <button class="big" onclick={() => app.watch()} disabled={!!app.busy}><Icon name="monitor" /> Watch only</button>
     {:else if app.needClick}
       <button class="primary big" onclick={app.pickDevice} disabled={!!app.busy}><Icon name="plug" /> Choose the goggles</button>
     {:else}
@@ -100,11 +111,13 @@
           <button onclick={app.wifiSetup} disabled={!!app.busy}><Icon name="globe" size={18} /> Set up Wi-Fi</button>
         </details>
         <details>
-          <summary>Connect to an address</summary>
+          <summary>Use an address</summary>
+          <p class="small">For goggles that aren't found by themselves.</p>
           <form class="row addr" onsubmit={(e) => { e.preventDefault(); if (app.host.trim()) void app.connectWifi(app.host.trim()); }}>
-            <input type="text" aria-label="Goggles address" bind:value={app.host} placeholder="192.168.4.1"
-              inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <input type="text" aria-label="Goggles address" bind:value={address.get, address.set} placeholder="192.168.4.1"
+              inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" />
             <button disabled={!!app.busy || !app.host.trim()}>Connect</button>
+            <button type="button" onclick={() => app.watch(app.host.trim())} disabled={!!app.busy || !app.host.trim()}>Watch</button>
           </form>
         </details>
       {/if}
@@ -158,7 +171,8 @@ sudo udevadm control --reload</pre>
   .help { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
   .help p { padding: 6px 0 4px; }
   .addr { padding: 4px 0 8px; }
-  .addr input { flex: 1; min-width: 0; }
+  .addr input { flex: 1 1 100%; min-width: 0; }
+  .addr button { flex: 1; }
   .cmd { margin: 6px 0 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
   @media (max-width: 600px) { .connect { padding: 20px; } .connect .big { width: 100%; } }
 </style>

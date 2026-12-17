@@ -33,7 +33,8 @@ node apps/phone-ios/tools/fake-bridge.mjs --file=lv.h264     # the picture, and 
 xcrun simctl launch booted org.tinkerglass.viewer -findHost 127.0.0.1
 ```
 
-Tried in the simulator against these stand-ins only, not on goggles.
+Tried in the simulator against these stand-ins. On Goggles 3: the picture works; Connect finds the
+goggles and offers Watch, since nothing there serves the control link.
 
 A native iPhone and iPad viewer for the goggles' **Screen Cast** over Wi-Fi: the drone's video
 with the OSD, as DJI's goggles encode it (H.264), with the lowest delay iOS offers. It speaks the
