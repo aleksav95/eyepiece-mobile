@@ -24,6 +24,11 @@
 
 ---
 
+> [!NOTE]
+> **This fork is eyepiece-mobile**, a draft of an iPhone app around tinkerglass' web app:
+> see [apps/phone-ios](apps/phone-ios/README.md). The rest is
+> [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) itself.
+
 tinkerglass installs, configures and runs mods on the DJI Goggles 3 over USB. Open the web
 app in Chrome or Edge (desktop or Android), click **Install**, and the mods show up in the
 goggles' own menu. There is nothing to download and no account, the stock system partitions

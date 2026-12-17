@@ -1,4 +1,8 @@
-# Tinkerglass phone viewer (iOS)
+# eyepiece-mobile: tinkerglass on an iPhone
+
+An iPhone app for goggles with [tinkerglass](https://github.com/tinkerglass-org/tinkerglass): a draft,
+to discuss. It lives in a fork of tinkerglass because it is built from the same web app; everything
+it adds is in this folder, `host/web/src/lib/native.ts` and small changes next to it in `host/`.
 
 ## v2 draft: the web app on an iPhone
 
@@ -24,8 +28,7 @@ Open before the goggles can serve the control link over Wi-Fi:
 - **Control protocol 2** (pull requests 150 and 151) moves install, start and stop to the link. With
   it they could work here too; an install over Wi-Fi needs an answer to a connection that drops.
 
-Build it: `tools/embed-web.sh` (again after every change of the site), then `xcodegen` as below.
-Without goggles:
+How to build it is [below](#build-the-ios-app). Without goggles:
 
 ```sh
 node apps/phone-ios/tools/fake-goggles.ts --bundle=out/tinkerglass-<version>.zip [mod.zip ...]
@@ -33,8 +36,8 @@ node apps/phone-ios/tools/fake-bridge.mjs --file=lv.h264     # the picture, and 
 xcrun simctl launch booted org.tinkerglass.viewer -findHost 127.0.0.1
 ```
 
-Tried in the simulator against these stand-ins. On Goggles 3: the picture works; Connect finds the
-goggles and offers Watch, since nothing there serves the control link.
+Tried in the simulator against these stand-ins. On Goggles 3, finding them and
+the picture work; nothing there serves the control link yet, so the rest is simulator only.
 
 A native iPhone and iPad viewer for the goggles' **Screen Cast** over Wi-Fi: the drone's video
 with the OSD, as DJI's goggles encode it (H.264), with the lowest delay iOS offers. It speaks the
@@ -51,7 +54,8 @@ No ADB, no root, no account. iOS 17 or newer.
 3. Open the app, tap **Find goggles** (or type `192.168.4.1`, or `host:port`), and allow Local
    Network when iOS asks.
 
-**On your own Wi-Fi instead of the hotspot**, set up from the phone (Network mod 0.3.2 or newer): on
+**On your own Wi-Fi instead of the hotspot**, set up from the phone (needs a Network mod
+change that is not published yet): on
 the goggles choose **Set up from phone** (same Network page; they show a 6-digit code), join the
 iPhone to their hotspot, and in the app tap **Put the goggles on your Wi-Fi…**: the network's name,
 its password, the code. The goggles join it; put the iPhone on the same network, switch Screen Cast
@@ -83,7 +87,7 @@ password or encryption: anyone on that network can watch, so change the hotspot'
 | Piece | What |
 |---|---|
 | `Sources/TinkerglassCore` | Foundation only. `Wire` (HELO, PING, QUIT; the record reader that skips an earlier session's bytes up to the INFO with our nonce, and takes a refusal DONE that comes before any INFO), `H264` (Annex-B units, parameter sets, AVCC), `AuQueue` (at most 4 units, drop to the next key frame when behind), `ClockSync` (shortest round trip wins), `LatencyStats`, `RateMeter`, `Discovery` (reply parsing, sweep order), `ReconnectPolicy` and `Problem` (what to tell the user) |
-| `Sources/TinkerglassNet` | `ScreenCastClient`: Network.framework TCP to port 47800, never over cellular, PING once a second, silence timeout 3 s, QUIT on leaving. `Discoverer`: UDP `TGD?` to 47801 at the hotspot address and each broadcast address every 250 ms, then to every address of the phone's network (up to a /22), 32 every 200 ms; `SetupExchange` and `NetworkSetup` (tell the goggles which Wi-Fi to join: CPace with the code, [mods/network](../../mods/network/README.md) "From a phone") |
+| `Sources/TinkerglassNet` | `ScreenCastClient`: Network.framework TCP to port 47800, never over cellular, PING once a second, silence timeout 3 s, QUIT on leaving. `Discoverer`: UDP `TGD?` to 47801 at the hotspot address and each broadcast address every 250 ms, then to every address of the phone's network (up to a /22), 32 every 200 ms; `SetupExchange` and `NetworkSetup` (tell the goggles which Wi-Fi to join: CPace with the code; the goggles' side is a change to the [Network mod](https://github.com/tinkerglass-org/tinkerglass-mod-network) that is not published yet) |
 | `Sources/TinkerglassVideo` | `SampleBufferFactory` (format description from SPS/PPS, AVCC sample buffers marked display-immediately), `DisplayRenderer` (`AVSampleBufferDisplayLayer`; recovers from a failed decoder at the next key frame), `FrameDecoder` (VideoToolbox, for tests and `tgcast-check`), `ClipRecorder` (MP4 by `AVAssetWriter` passthrough: starts at a key frame, waits for the next one after a gap, reports a format change) |
 | `Sources/TinkerglassViewer` | `ViewerModel` (phases, retries: 3 attempts after 1, 2, 4 s, counted again after a session that delivered video; leave in the background, come back when active; recording, handing finished clips to a `ClipSaver`) and the SwiftUI screens, `SetupModel` and its sheet; shared with the macOS harness |
 | `App/` | The iOS app: entry point, picture-in-picture, screen kept on while watching, `PhotosClipSaver` (recordings to Photos, or to Documents without access), `ViewOptions` (fill, landscape lock); `project.yml` for XcodeGen, `Config/Signing.xcconfig` |
@@ -96,10 +100,13 @@ joined network the sweep finds them (their Wi-Fi chip sleeps and misses broadcas
 
 ## Build the iOS app
 
-Needs a Mac with Xcode 16 or newer.
+Needs a Mac with Xcode 16 or newer, and what tinkerglass itself needs to build its web app
+(Node.js, pnpm and the Android NDK: [docs/dev.md](../../docs/dev.md)).
 
 ```sh
 brew install xcodegen
+pnpm install                  # in the repository's root
+apps/phone-ios/tools/embed-web.sh   # builds the web app into the iPhone app; again after every change of it
 cd apps/phone-ios/App
 xcodegen                      # writes Tinkerglass.xcodeproj
 open Tinkerglass.xcodeproj
