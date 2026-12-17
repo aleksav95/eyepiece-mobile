@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "#web/app.svelte.ts";
+  import { IN_APP } from "#web/native.ts";
   import { devPath } from "#core/contract.ts";
   import { collectReport } from "#core/report.ts";
 
@@ -59,7 +60,7 @@
     <select id="log-source" bind:value={source} aria-label="Log">
       <option value="tinkerglass">tinkerglass log</option>
       <option value="bridge">PC Display bridge</option>
-      <option value="pc">this computer</option>
+      <option value="pc">{IN_APP ? "this phone" : "this computer"}</option>
     </select>
     {#if source === "tinkerglass"}
       <select id="log-comp" bind:value={comp} aria-label="Component">
@@ -75,9 +76,9 @@
     <button onclick={load}>Reload</button>
   </div>
   <pre class="log">{shown.join("\n") || "(empty)"}</pre>
-  <div class="row">
+  {#if !IN_APP}<div class="row">
     <button onclick={copy}>{copied ? "Copied" : "Copy report"}</button>
     <button onclick={download}>Download report</button>
     <span class="small muted">The report has the status, the goggles' logs and this computer's log in full (all components and levels, not just what is shown here); it contains no serial numbers.</span>
-  </div>
+  </div>{/if}
 </div>

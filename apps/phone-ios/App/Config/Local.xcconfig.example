@@ -1,0 +1,5 @@
+// Copy to Local.xcconfig (not committed) and fill in. The team ID is in Xcode under
+// Signing & Capabilities, or at developer.apple.com → Membership.
+DEVELOPMENT_TEAM = ABCDE12345
+// A free Apple ID may need a bundle ID no one else has registered:
+// PRODUCT_BUNDLE_IDENTIFIER = com.yourname.tinkerglass

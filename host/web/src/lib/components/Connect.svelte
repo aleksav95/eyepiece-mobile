@@ -2,13 +2,18 @@
   // Start: connect the goggles. One button; the stages show while it works, and a second
   // click is asked for only when the browser needs a fresh permission for the ADB device.
   import { app, type ConnectStage } from "#web/app.svelte.ts";
+  import { IN_APP } from "#web/native.ts";
   import Icon from "./Icon.svelte";
   import UsbClaimNote from "./UsbClaimNote.svelte";
 
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const mobile = /iPhone|iPad|iPod|Android/.test(ua);
   const tap = mobile ? "tap" : "click";
-  const stages: [ConnectStage, string][] = [
+  const stages: [ConnectStage, string][] = IN_APP ? [
+    ["usb", "Looking for the goggles on this Wi-Fi"],
+    ["waiting", "Opening the connection"],
+    ["reading", "Reading what's on the goggles"],
+  ] : [
     ["usb", "Unlocking the goggles' USB access"],
     ["waiting", "Waiting for the goggles to reconnect"],
     ["reading", "Reading what's on the goggles"],
@@ -30,9 +35,14 @@
     <div class="note info" role="status">
       <Icon name="unlink" />
       <strong>Disconnected</strong>
-      <span>This page let go of the USB connection, nothing else. Nothing on the goggles changed: the mods, start at
-        power-on and every setting are as they were. Other programs (adb, ./tg, eyepiece-pc) can use the connection now.
-        Connect again any time.</span>
+      {#if IN_APP}
+        <span>Nothing on the goggles changed: the mods, start at power-on and every setting are as they were.
+          Connect again any time.</span>
+      {:else}
+        <span>This page let go of the USB connection, nothing else. Nothing on the goggles changed: the mods, start at
+          power-on and every setting are as they were. Other programs (adb, ./tg, eyepiece-pc) can use the connection now.
+          Connect again any time.</span>
+      {/if}
     </div>
   {/if}
 
@@ -47,6 +57,12 @@
         </li>
       {/each}
     </ol>
+  {:else if IN_APP}
+    <ol class="how">
+      <li>Switch the goggles on and wait for their menu.</li>
+      <li>Open tinkerglass → Mods → Network there and turn Network on.</li>
+      <li>Join the same Wi-Fi with this phone: the goggles' hotspot, or your own network.</li>
+    </ol>
   {:else}
     <ol class="how">
       <li>Switch the goggles on and wait for their menu.</li>
@@ -56,7 +72,14 @@
   {/if}
 
   <div class="row">
-    {#if app.needClick}
+    {#if IN_APP}
+      <button class="primary big" onclick={app.connect} disabled={!!app.busy}>
+        <Icon name="plug" /> {connecting ? "Connecting…" : "Connect"}
+      </button>
+      {#if !connecting}
+        <button class="big" onclick={() => app.watch()} disabled={!!app.busy}><Icon name="monitor" /> Watch only</button>
+      {/if}
+    {:else if app.needClick}
       <button class="primary big" onclick={app.pickDevice} disabled={!!app.busy}><Icon name="plug" /> Choose the goggles</button>
     {:else}
       <button class="primary big" onclick={app.connect} disabled={!!app.busy}>
@@ -69,7 +92,23 @@
 
   {#if !connecting}
     <div class="help">
-      {#if !mobile && app.claimError === null}
+      {#if IN_APP}
+        <details>
+          <summary>Put the goggles on your Wi-Fi</summary>
+          <p class="small">Join the goggles' hotspot with this phone, then send them your network's name and password. A
+            6-digit code on the goggles protects it.</p>
+          <button onclick={app.wifiSetup} disabled={!!app.busy}><Icon name="globe" size={18} /> Set up Wi-Fi</button>
+        </details>
+        <details>
+          <summary>Connect to an address</summary>
+          <form class="row addr" onsubmit={(e) => { e.preventDefault(); if (app.host.trim()) void app.connectWifi(app.host.trim()); }}>
+            <input type="text" aria-label="Goggles address" bind:value={app.host} placeholder="192.168.4.1"
+              inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <button disabled={!!app.busy || !app.host.trim()}>Connect</button>
+          </form>
+        </details>
+      {/if}
+      {#if !IN_APP && !mobile && app.claimError === null}
         <details>
           <summary>Windows: the goggles don't show up in the list</summary>
           <p class="small">Install the WinUSB driver once: open <a href="https://zadig.akeo.ie">Zadig</a>, Options → List All Devices, choose
@@ -87,8 +126,11 @@ sudo udevadm control --reload</pre>
       {/if}
       <details>
         <summary>What does connecting do?</summary>
-        <p class="small">It turns on the goggles' developer access over USB (ADB), the way DJI's own tools do, and reads what is
-          installed. Nothing on the goggles changes until you {tap} Install. A restart of the goggles turns the access off again.</p>
+        {#if IN_APP}<p class="small">It opens tinkerglass' own connection on the goggles and reads what is installed. Nothing on
+          the goggles changes until you change a setting. The goggles need tinkerglass already: the first install needs a
+          computer and a USB cable.</p>
+        {:else}<p class="small">It turns on the goggles' developer access over USB (ADB), the way DJI's own tools do, and reads what is
+          installed. Nothing on the goggles changes until you {tap} Install. A restart of the goggles turns the access off again.</p>{/if}
       </details>
     </div>
   {/if}
@@ -115,6 +157,8 @@ sudo udevadm control --reload</pre>
   @keyframes spin { to { transform: rotate(360deg); } }
   .help { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
   .help p { padding: 6px 0 4px; }
+  .addr { padding: 4px 0 8px; }
+  .addr input { flex: 1; min-width: 0; }
   .cmd { margin: 6px 0 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
   @media (max-width: 600px) { .connect { padding: 20px; } .connect .big { width: 100%; } }
 </style>

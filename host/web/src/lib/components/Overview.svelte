@@ -5,6 +5,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { app } from "#web/app.svelte.ts";
+  import { IN_APP } from "#web/native.ts";
   import BootStart from "./BootStart.svelte";
   import Developer from "./Developer.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
@@ -20,6 +21,7 @@
   const s = $derived(app.status);
   const installedDir = $derived(app.status?.dir);
   const installedRam = $derived(!!app.status?.ram);
+  const canWatch = $derived(!!app.status?.mods?.some((m) => m.id === "screencast"));
   let marketplace = $state<InstalledMods | null>(null);
   let marketplaceError = $state("");
   $effect(() => {
@@ -106,7 +108,9 @@
         <div class="stack tight">
           <h2>{titles[phase]}</h2>
           <p class="muted">
-            {#if phase === "lost"}The page lost its connection to the goggles (the cable, the USB port,
+            {#if phase === "lost" && IN_APP}The app lost its Wi-Fi connection to the goggles. The mods keep running on
+            them, and the app picks them up again by itself once they are back on this network.
+            {:else if phase === "lost"}The page lost its connection to the goggles (the cable, the USB port,
             or another program took them over). The mods keep running on them, and this page picks
             them up again by itself once they are back.
             {:else if phase === "running"}Find them in the goggles' menu{s?.ram ? " until the goggles restart (this is a try)" : app.bootState === "on" ? ", now and after every power-on" : " until you switch the goggles off"}.
@@ -119,13 +123,14 @@
       <div class="row acts">
         {#if phase === "lost"}
           <button class="primary" onclick={app.reconnect} disabled={!!app.busy}><Icon name="plug" size={18} /> Reconnect</button>
-        {:else if phase === "paused"}
+        {:else if phase === "paused" && !IN_APP}
           <button class="primary" onclick={() => app.safeMode(false)} disabled={!!app.busy}><Icon name="play" size={18} /> Resume mods</button>
-        {:else if phase === "stopped"}
+        {:else if phase === "stopped" && !IN_APP}
           <button class="primary" onclick={app.start} disabled={!!app.busy}><Icon name="play" size={18} /> Start mods</button>
-        {:else}
+        {:else if app.link || !IN_APP}
+          {#if IN_APP && canWatch}<button class="primary" onclick={() => app.watch()} disabled={!!app.busy}><Icon name="monitor" size={18} /> Watch</button>{/if}
           <button onclick={app.restart} disabled={!!app.busy}><Icon name="refresh" size={18} /> Restart</button>
-          <button onclick={app.stop} disabled={!!app.busy}><Icon name="stop" size={18} /> Stop</button>
+          {#if !IN_APP}<button onclick={app.stop} disabled={!!app.busy}><Icon name="stop" size={18} /> Stop</button>{/if}
         {/if}
       </div>
     </div>
@@ -146,12 +151,12 @@
         <span class="chip" class:warn={low} title="SD card: {formatKb(sd.freeKb)} free of {formatKb(sd.totalKb)}"><Icon name={low ? "alert" : "check"} size={15} /> SD {formatKb(sd.freeKb)} free</span>
       {/if}
       <span class="chip conn" class:warn={app.lost}
-        title={app.lost ? "No answer right now: the cable, this computer's USB port or another program on it. Nothing on the goggles changes."
+        title={IN_APP ? `The goggles at ${app.wifi}` : app.lost ? "No answer right now: the cable, this computer's USB port or another program on it. Nothing on the goggles changes."
           : app.link ? "Over the control link: no ADB in use" : "Over ADB"}>
-        <Icon name={app.lost ? "unlink" : "plug"} size={15} /> USB{app.lost ? " · no answer" : app.dev ? " · ADB" : ""}
+        <Icon name={app.lost ? "unlink" : "plug"} size={15} /> {IN_APP ? "Wi-Fi" : "USB"}{app.lost ? " · no answer" : app.dev ? " · ADB" : ""}
         <button class="link" onclick={app.disconnect} disabled={!!app.busy}
           title="Lets go of USB/ADB so other programs can use the goggles. Nothing on them changes.">Disconnect</button></span>
-      {#if app.usbStock}
+      {#if IN_APP}{:else if app.usbStock}
         <span class="chip warn" title="PC apps (eyepiece-pc, the PC Display panel) need the tinkerglass USB mode. A power-on start enters it by itself; this does it now, until the goggles restart."><Icon name="alert" size={15} /> DJI USB mode
           <button class="link" onclick={app.switchUsb} disabled={!!app.busy}>Switch for PC apps</button></span>
       {:else if app.usbRestart}
@@ -184,9 +189,10 @@
       <div style="display: flex; gap: 12px; align-items: center; justify-content: space-between">
         <div style="display: grid; gap: 4px">
           <strong>Update available{upd.from !== upd.to ? `: ${upd.from} → ${upd.to}` : ""}</strong>
-          {#if installedMods.length}<span>Review the update and choose a permanent install or a try.</span>{/if}
+          {#if IN_APP}<span>Install it from tinkerglass.org/app on a computer.</span>
+          {:else if installedMods.length}<span>Review the update and choose a permanent install or a try.</span>{/if}
         </div>
-        {#if installedMods.length}
+        {#if installedMods.length && !IN_APP}
           <button class="primary" onclick={() => update(false)} disabled={!!app.busy}><Icon name="download" size={18} /> Review update</button>
         {/if}
       </div>
@@ -197,7 +203,7 @@
         </ul>
       {/if}
       {#if upd.gone.length}<span>Not in this version any more{IS_DEV ? "" : ", so the update removes it"}: <strong>{upd.gone.join(", ")}</strong>.</span>{/if}
-      {#if installedMods.length}{:else if IS_DEV}
+      {#if installedMods.length || IN_APP}{:else if IS_DEV}
         <span>Try runs this version until the goggles restart; the installed version comes back afterwards. A persistent update replaces the installed version{app.bootState === "on" ? " and keeps start at power-on" : ""}.</span>
         <div class="row">
           <button class="primary" onclick={() => update(false)} disabled={!!app.busy}><Icon name="download" size={18} /> Update permanently</button>
@@ -260,9 +266,10 @@
               </button>
             {/each}
           </div>
-          <button class="add-mods" onclick={() => openInstall("install")} disabled={!!app.busy}>
+          {#if IN_APP}<p class="small muted">Adding, updating and removing mods needs a computer for now.</p>
+          {:else}<button class="add-mods" onclick={() => openInstall("install")} disabled={!!app.busy}>
             <Icon name="puzzle" size={17} /> Add or remove mods
-          </button>
+          </button>{/if}
         </aside>
         <div class="mods-detail">
           {#each installedMods as m (m.id)}
@@ -280,13 +287,13 @@
         <h3>No mods installed yet</h3>
         <p class="muted">Only the core services are installed. Add a mod to see it here.</p>
       </div>
-      <div><button onclick={() => openInstall("install")} disabled={!!app.busy}><Icon name="puzzle" size={18} /> Add or remove mods</button></div>
+      {#if !IN_APP}<div><button onclick={() => openInstall("install")} disabled={!!app.busy}><Icon name="puzzle" size={18} /> Add or remove mods</button></div>{/if}
     {/if}
   {:else if tab === "logs"}
     <Logs />
   {:else}
     <div class="stack">
-      <div class="card">
+      {#if !IN_APP}<div class="card">
         <div class="row between">
           <div class="stack tight">
             <h3>Developer mode</h3>
@@ -294,10 +301,10 @@
           </div>
           <label class="switch"><input type="checkbox" role="switch" checked={app.devMode} onchange={(e) => app.setDevMode(e.currentTarget.checked)} /> <span class="small">{app.devMode ? "On" : "Off"}</span></label>
         </div>
-      </div>
-      {#if app.devMode}<Developer />{/if}
+      </div>{/if}
+      {#if app.devMode && !IN_APP}<Developer />{/if}
       <SystemStats {info} />
-      <div class="card danger-zone">
+      {#if !IN_APP}<div class="card danger-zone">
         <h3>Uninstall</h3>
         <p class="muted small">Removes tinkerglass from the goggles and brings back their normal menu. Settings and pictures stay unless you remove them too.</p>
         {#if !confirmRemove}
@@ -309,7 +316,7 @@
             <button class="ghost" onclick={() => (confirmRemove = false)}>Cancel</button>
           </div>
         {/if}
-      </div>
+      </div>{/if}
     </div>
   {/if}
 </div>

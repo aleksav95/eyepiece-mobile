@@ -1,0 +1,9 @@
+// Signing for the app target. Your own team and bundle ID go in Local.xcconfig next to this file
+// (not committed), so running xcodegen again keeps them. Copy Local.xcconfig.example to start.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = org.tinkerglass.viewer
+// the name under the icon
+TG_APP_NAME = tinkerglass
+
+#include? "Local.xcconfig"

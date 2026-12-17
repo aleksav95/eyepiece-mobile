@@ -16,7 +16,7 @@ import type { GitHubRelease } from "#core/github-mod.ts";
 import { tgd, isHealthy, status as tgdStatus, suspect, type TgdStatus } from "#core/tgd.ts";
 import { enterUsbMode, install, maybeEnterUsbMode, reloadSession, setBootStart, setSafeMode, startSession, uninstall, type SessionOpts, type SessionResult } from "#core/install.ts";
 import { AdbGoggles, LinkGoggles, dataPath, type Goggles } from "#core/goggles.ts";
-import { Capability, Role, Topic, USB_CLASS, USB_PROTOCOL, USB_SUBCLASS, connectControl, type ControlLink, type LinkEvent } from "#core/link.ts";
+import { Capability, Role, Topic, USB_CLASS, USB_PROTOCOL, USB_SUBCLASS, connectControl, connectPipe, type ControlLink, type LinkEvent } from "#core/link.ts";
 import { isCore } from "#core/mod/manifest.ts";
 import { readInstalledLocalMod, readInstalledMods, readInstalledModsFrom, readInstalledPanel, type InstalledMod, type InstalledMods } from "#core/mod/installed.ts";
 import {
@@ -30,6 +30,7 @@ import { stayedEnforcing } from "#core/selinux.ts";
 import { isRunning } from "#core/session.ts";
 import { enableAdb, UsbClaimError } from "#core/usb.ts";
 import { connection } from "./connection.svelte.ts";
+import { IN_APP, findGoggles, lastHost, openWifi, watch, wifiSetup } from "./native.ts";
 import { timeline, type Timeline } from "./progress.ts";
 import { BUNDLE_PATH, BUNDLE_SHA256, PREVIEW_PR, SOURCE } from "./site.ts";
 import { BUSY_LOCK } from "./update.svelte.ts";
@@ -75,6 +76,11 @@ class App {
   usb = $state<USBDevice | null>(null);
   /** status, settings, files, logs: over the link when there is one, else over ADB */
   g = $state<Goggles | null>(null);
+  /** the goggles' address in the iPhone app, which reaches them over Wi-Fi: the link is the only
+   *  transport there (no USB, so no ADB either) */
+  wifi = $state<string | null>(null);
+  /** the address in the iPhone app's Connect card */
+  host = $state("");
   /** counts settings changes from anywhere (the goggles' menu, another client): cards re-read */
   configTick = $state(0);
   fw = $state<FirmwareInfo | null>(null);
@@ -117,6 +123,7 @@ class App {
   private restoring = false;
 
   constructor() {
+    if (IN_APP) void lastHost().then((h) => { this.host ||= h; }, () => {});
     // WebUSB says when the cable goes: an ADB-only connection (or one whose transport died
     // silently) would otherwise look connected until the next click
     if (typeof navigator === "undefined" || !navigator.usb) return;
@@ -254,16 +261,21 @@ class App {
 
   /** Hello on control 0, then the status and settings events. Throws when nothing answers
    *  (the mods are not running). */
-  private async openLink(d: USBDevice) {
-    const link = await connectControl(d, 0, Role.WEB_APP, `tinkerglass web app ${SOURCE}`);
-    this.discardOtherAdb(d);
-    this.usb = d;
+  private async openLink(d: USBDevice | string) {
+    const link = typeof d === "string"
+      ? await connectPipe(await openWifi(d), Role.WEB_APP, `tinkerglass iPhone app ${SOURCE}`)
+      : await connectControl(d, 0, Role.WEB_APP, `tinkerglass web app ${SOURCE}`);
+    if (typeof d === "string") this.wifi = d;
+    else {
+      this.discardOtherAdb(d);
+      this.usb = d;
+    }
     this.link = link;
     this.g = new LinkGoggles(link);
     connection.enforcing = null;   // the mods run: permissive
     link.onEvent((e) => this.onLinkEvent(link, e));
     if (link.can(Capability.EVENTS)) await link.subscribe([Topic.STATUS, Topic.CONFIG]);
-    this.log(`control link: tinkerglass ${link.welcome?.version ?? "?"} on control 0`);
+    this.log(`control link: tinkerglass ${link.welcome?.version ?? "?"} ${typeof d === "string" ? "over Wi-Fi" : "on control 0"}`);
   }
 
   private onLinkEvent(link: ControlLink, e: LinkEvent) {
@@ -280,7 +292,9 @@ class App {
     this.link = null;
     this.discardOtherAdb(this.usb);
     this.g = this.dev ? new AdbGoggles(this.dev) : null;
-    if (this.status && !this.dev) this.status = { ...this.status, session: { running: false, info: null, health: null } };
+    // over Wi-Fi a link that went says nothing about the mods: the goggles may just be out of range
+    if (this.wifi) this.lost = true;
+    else if (this.status && !this.dev) this.status = { ...this.status, session: { running: false, info: null, health: null } };
     void this.findLink();
   }
 
@@ -298,11 +312,12 @@ class App {
     if (this.finding) return;
     this.finding = true;
     try {
-      while (!this.link && this.usb && !this.disconnected) {
+      for (let at = this.wifi ?? this.usb; !this.link && at && !this.disconnected; at = this.wifi ?? this.usb) {
         if (!this.busy && !this.dev && !this.restoring) {
           try {
-            await this.openLink(this.usb);
+            await this.openLink(at);
             await this.refresh();
+            if (this.wifi) this.lost = false;
             this.linkTries = 0;
             break;
           } catch (e) {
@@ -321,6 +336,7 @@ class App {
   /** ADB for one operation. With the link in use, ADB is connected for it and released right
    *  after (ya-webadb closes the whole USB device), then the link is opened again. */
   private async withAdb<T>(fn: (dev: WebAdbDevice) => Promise<T>): Promise<T> {
+    if (IN_APP) throw new Error("This needs the goggles on a USB cable: open tinkerglass.org/app on a computer.");
     const own = !this.dev;
     if (own) {
       this.log("connecting ADB for this step…");
@@ -360,7 +376,7 @@ class App {
 
   /** Connect: the control link when the goggles are in the tinkerglass mode and the mods run;
    *  else a granted ADB device, else enable ADB over DUML first. */
-  connect = () => this.guard("Connecting", async () => {
+  connect = () => IN_APP ? this.connectWifi() : this.guard("Connecting", async () => {
     this.disconnected = false;
     this.lost = false;
     this.screen = "connecting";
@@ -396,6 +412,32 @@ class App {
     }
   });
 
+  /** The iPhone app: the goggles at `host`, or the ones that answer on this Wi-Fi. */
+  connectWifi = (host = "") => this.guard("Connecting", async () => {
+    this.disconnected = false;
+    this.lost = false;
+    this.screen = "connecting";
+    this.stage = host ? "waiting" : "usb";
+    try {
+      const at = host || await findGoggles();
+      this.host = at;
+      this.stage = "waiting";
+      if (!await this.tryLink(at)) throw new Error(`The goggles at ${at} did not answer over Wi-Fi. Their tinkerglass may be too old to be managed from a phone; Watch works without it.`);
+    } catch (e) {
+      this.screen = "start";
+      throw e;
+    }
+  });
+
+  /** The iPhone app's player. Nothing is sent to the goggles' settings. */
+  watch = (host = "") => this.guard("Watching", async () => { await watch(host || this.wifi || await findGoggles()); });
+
+  /** The iPhone app: put the goggles on a Wi-Fi network; connects when they came back on it. */
+  wifiSetup = async () => {
+    const at = await wifiSetup().catch(() => "");
+    if (at) { this.host = at; await this.connectWifi(at); }
+  };
+
   /** Second click after enabling (some systems need a fresh permission). */
   pickDevice = () => this.guard("Connecting", async () => {
     this.dev = await WebAdbDevice.connect(true);
@@ -405,8 +447,8 @@ class App {
   });
 
   /** The link, if a granted device is in the tinkerglass mode and the mods answer. */
-  private async tryLink(): Promise<boolean> {
-    const d = await this.tinkerglassDevice();
+  private async tryLink(wifi?: string): Promise<boolean> {
+    const d = wifi ?? await this.tinkerglassDevice();
     if (!d) return false;
     this.stage = "reading";
     try {
@@ -415,10 +457,11 @@ class App {
     } catch (e) {
       // also a link without a status: left open, its interfaces stay claimed and the next
       // Connect hangs on them
-      this.log(`control link: ${e instanceof Error ? e.message : String(e)}; using ADB`);
+      this.log(`control link: ${e instanceof Error ? e.message : String(e)}${wifi ? "" : "; using ADB"}`);
       await this.link?.close().catch(() => {});
       this.link = null;
       this.g = null;
+      this.wifi = null;
       return false;
     }
     connection.connected = true;
@@ -497,7 +540,7 @@ class App {
    *  Two misses in a row (a single one is a hiccup) mark the connection lost; the goggles
    *  coming back on USB, or the Reconnect button, picks it up again. */
   private async healthTick() {
-    if (this.busy || this.disconnected || this.lost || this.restoring || !this.usb) return;
+    if (this.busy || this.disconnected || this.lost || this.restoring || !(this.usb || this.wifi)) return;
     // with neither a link nor ADB there is nothing to ask: findLink is re-opening the link
     if (!this.link && !this.dev) return;
     const ask = async () => {
@@ -555,7 +598,7 @@ class App {
     if (this.disconnected || this.restoring) return;
     this.restoring = true;
     try {
-      const d = await this.tinkerglassDevice();
+      const d = this.wifi ?? await this.tinkerglassDevice();
       if (d) {
         try {
           await this.openLink(d);
@@ -571,7 +614,7 @@ class App {
           this.g = null;
         }
       }
-      if (!(await grantedAdbDevice().catch(() => undefined))) return;
+      if (IN_APP || !(await grantedAdbDevice().catch(() => undefined))) return;
       this.adopt(await WebAdbDevice.connect(false));
       connection.connected = true;
       this.status = await new AdbGoggles(this.dev!).status();
@@ -1046,6 +1089,7 @@ class App {
     this.dev = null;
     try { if (this.usb?.opened) await this.usb.close(); } catch { /* gone */ }
     this.usb = null;
+    this.wifi = null;
     this.disconnected = true;
     this.error = null;
     this.status = null;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate } from "$app/navigation";
   import { app } from "#web/app.svelte.ts";
+  import { IN_APP } from "#web/native.ts";
   import ErrorNote from "#web/components/ErrorNote.svelte";
   import Connect from "#web/components/Connect.svelte";
   import FirmwareDialog from "#web/components/FirmwareDialog.svelte";
@@ -43,7 +44,7 @@
     <ErrorNote text={app.error} ondismiss={() => { app.error = null; }} />
   {/if}
 
-  {#if !webusb && !app.dev}
+  {#if !webusb && !app.dev && !IN_APP}
     <div class="stack unsupported">
       <span class="ico bad"><Icon name="unlink" size={24} /></span>
       {#if ios}

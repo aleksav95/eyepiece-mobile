@@ -5,6 +5,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { app } from "#web/app.svelte.ts";
+  import { IN_APP } from "#web/native.ts";
   import { bootStartNote, bootStartPause, lastBoot, stateUnreadable } from "#core/bootstart.ts";
   import Icon from "./Icon.svelte";
 
@@ -30,7 +31,7 @@
         <span class="small muted">It runs until the goggles restart. Install it to keep it; then it can also start at power-on.</span>
       </div>
     </div>
-    <button class="primary" onclick={keep} disabled={!!app.busy}><Icon name="download" size={18} /> Install to keep it</button>
+    {#if !IN_APP}<button class="primary" onclick={keep} disabled={!!app.busy}><Icon name="download" size={18} /> Install to keep it</button>{/if}
   </div>
 </div>
 {:else}
@@ -52,7 +53,7 @@
     {#if bs !== "unavailable" && bs !== "unknown"}
       <label class="switch">
         <span class="sr">Start automatically at power-on</span>
-        <input type="checkbox" role="switch" id="boot-start" checked={bs === "on"} disabled={!!app.busy && !(app.finalCheck && bs === "on")}
+        <input type="checkbox" role="switch" id="boot-start" checked={bs === "on"} disabled={IN_APP || !!app.busy && !(app.finalCheck && bs === "on")}
           onchange={(e) => app.bootStart(e.currentTarget.checked)} />
       </label>
     {/if}
@@ -63,7 +64,7 @@
       <Icon name="alert" />
       <strong>It turned itself off: {pause}.</strong>
       <span>Turn it on again when you have checked that the mods run fine.</span>
-      <div><button class="primary" onclick={() => app.bootStart(true)} disabled={!!app.busy}>Turn on again</button></div>
+      {#if !IN_APP}<div><button class="primary" onclick={() => app.bootStart(true)} disabled={!!app.busy}>Turn on again</button></div>{/if}
     </div>
   {/if}
 

@@ -386,7 +386,11 @@ async function claim(dev: USBDevice, protocol: number, what: string, released: (
 
 /** The control link on control 0 (the web app's) or 1, after Hello. */
 export async function connectControl(dev: USBDevice, which: 0 | 1, role: Role, client: string): Promise<ControlLink> {
-  const pipe = await openInterface(dev, which === 0 ? USB_PROTOCOL.control0 : USB_PROTOCOL.control1, `control ${which} interface`);
+  return connectPipe(await openInterface(dev, which === 0 ? USB_PROTOCOL.control0 : USB_PROTOCOL.control1, `control ${which} interface`), role, client);
+}
+
+/** The control link over an open pipe, after Hello; a pipe nothing answers on is closed. */
+export async function connectPipe(pipe: Pipe, role: Role, client: string): Promise<ControlLink> {
   const link = new ControlLink(pipe);
   try {
     await link.hello(role, client);

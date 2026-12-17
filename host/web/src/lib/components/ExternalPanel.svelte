@@ -11,6 +11,7 @@
   import { connectControl, openInterface, Role, USB_PROTOCOL } from "#core/link.ts";
   import type { InstalledMod, InstalledMods } from "#core/mod/installed.ts";
   import { app } from "#web/app.svelte.ts";
+  import { IN_APP } from "#web/native.ts";
   import { installedPanelAsset, PanelHost, PanelPreferences, type PanelOperations } from "#web/panel-host.ts";
   import { panelDocument, panelHeight } from "#web/panel-frame.ts";
   import type { Manifest } from "#core/mod/manifest.ts";
@@ -189,9 +190,9 @@
         current(); idle();
         const token = request;
         const usb = app.usb ?? app.dev?.usb;
-        if (!usb) throw new Error("goggles disconnected");
         const existing = app.link;
-        const control = existing ?? await connectControl(usb, 0, Role.WEB_APP, "tinkerglass panel host");
+        if (!usb && !existing) throw new Error("goggles disconnected");
+        const control = existing ?? await connectControl(usb!, 0, Role.WEB_APP, "tinkerglass panel host");
         try {
           current();
           if (destroyed || token !== request) throw new Error("panel closed");
@@ -200,6 +201,7 @@
       },
       openVideo: async () => {
         current(); idle();
+        if (IN_APP) throw new Error("the phone has no USB video: use Watch at the top of this page");
         const usb = app.usb ?? app.dev?.usb;
         if (!usb) throw new Error("goggles disconnected");
         if (videoClaimed) throw new Error("another panel is using video");

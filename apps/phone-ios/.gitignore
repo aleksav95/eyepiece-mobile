@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+App/*.xcodeproj
+App/Generated/
+*.xcuserstate
+
+# your signing team and bundle ID (apps/phone-ios/App/Config/Local.xcconfig.example)
+App/Config/Local.xcconfig
